@@ -1,0 +1,15 @@
+#!/bin/bash
+# Noctalia stand-in for omarchy-menu-input: prompt for a line of text.
+#
+#   omarchy-menu-input <prompt> [menu args...]
+#
+# `noctalia dmenu` returns the typed text when it matches no candidate, so an
+# empty candidate list makes it a text prompt.
+
+set -euo pipefail
+
+prompt="${1:-Input}"
+
+text=$(noctalia dmenu -p "$prompt" </dev/null) || exit 1
+[[ -n $text ]] || exit 1
+printf '%s\n' "$text"

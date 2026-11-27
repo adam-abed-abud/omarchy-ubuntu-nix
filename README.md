@@ -108,6 +108,45 @@ omarchy.hyprDir = ./hypr;
 The one setting most people need is the scale in `hypr/monitors.lua`. Set it to
 1 for a normal 1080p screen and 2 for a HiDPI screen.
 
+## Using Noctalia as the shell
+
+Omarchy v4 draws its bar, launcher, notifications and lock screen with its own
+shell, which runs on Quickshell. You can use [Noctalia](https://noctalia.dev)
+v5 instead, a C++ shell that does not need Quickshell:
+
+```nix
+omarchy.shell = "noctalia";   # the default is "omarchy"
+```
+
+Run the switch, then log out and back in. Hyprland, the keybindings and the
+Omarchy themes stay as they are. The scripts in `modules/noctalia/` translate
+what Omarchy asks of its shell into Noctalia commands, so the default bindings
+keep working:
+
+| Binding | With Noctalia |
+| --- | --- |
+| Super Space, Super Alt Space | Noctalia launcher |
+| Super Escape, power button | Session menu (lock, log out, reboot, shut down) |
+| Super Ctrl V, Super Ctrl E | Clipboard history, emoji picker |
+| Super Ctrl A, B, W, P, D | Control center on the audio, Bluetooth, network, power or display tab |
+| Super Ctrl Space | Wallpaper picker |
+| Super Shift Ctrl Space | Omarchy theme list |
+| Super Ctrl L | Noctalia lock screen |
+| Volume, brightness and media keys | Unchanged, shown on Noctalia's OSD |
+
+`omarchy theme set <name>` recolours Noctalia along with everything else, and
+sets its wallpaper. Idle locking follows Omarchy's timings: lock after 5
+minutes, screen off 30 seconds later. Change Noctalia itself from its Settings
+window, or add your own `*.toml` to `~/.config/noctalia/`.
+
+What you give up: the Omarchy menu (the other menu bindings open Noctalia's
+settings instead), Omarchy shell plugins, and the share and reminder menus.
+
+The Noctalia lock screen checks your password against Ubuntu's `login` PAM
+service. That works for ordinary local accounts. Accounts that sign in through
+SSSD or a fingerprint reader may be refused, because the PAM library Nix ships
+does not include those modules; stay on the Omarchy shell in that case.
+
 ## What is different from Omarchy on Arch
 
 Omarchy is pinned at version 4.0.4 and runs unmodified, with three deliberate
@@ -123,7 +162,8 @@ configuration.
 ## What is in this repo
 
 `flake.nix` pins every input to an exact version and exports the module as
-`homeModules.omarchy`. `modules/omarchy.nix` is the module itself. `hypr/`
+`homeModules.omarchy`. `modules/omarchy.nix` is the module itself, and
+`modules/noctalia/` holds the scripts and defaults for the Noctalia shell. `hypr/`
 holds the default Hyprland Lua files. `home.nix` is the example configuration
 used by the quick start. `bootstrap.sh` is the installer. `patches/` holds a
 fix for nixGL on NVIDIA, explained below.

@@ -1,0 +1,34 @@
+# Omarchy defaults for Noctalia, installed by the omarchy Home Manager module
+# as ~/.config/noctalia/omarchy.toml (a read-only link into the Nix store).
+#
+# Noctalia merges every *.toml in ~/.config/noctalia, then applies whatever you
+# change in its Settings window (saved to ~/.local/state/noctalia/settings.toml)
+# on top. So anything here is only a default: override it from Settings, or
+# from a file of your own next to this one that sorts after it.
+
+# Colours follow the Omarchy theme. omarchy-noctalia-theme regenerates
+# palettes/Omarchy.json on every `omarchy theme set`.
+[theme]
+source         = "custom"
+custom_palette = "Omarchy"
+
+# Omarchy's theme switcher already retints terminals, GTK and the editors
+# from its own templates; keep Noctalia's from writing the same files.
+[theme.templates]
+builtin_ids   = []
+community_ids = []
+
+# The idle timings omarchy-shell uses: lock after 5 minutes, screen off 30
+# seconds later.
+[idle]
+behavior_order = ["lock", "screen-off"]
+
+[idle.behavior.lock]
+timeout = 300
+action  = "lock"
+enabled = true
+
+[idle.behavior.screen-off]
+timeout = 330
+action  = "screen_off"
+enabled = true

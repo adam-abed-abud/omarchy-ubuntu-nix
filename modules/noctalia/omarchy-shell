@@ -1,0 +1,201 @@
+#!/bin/bash
+# Noctalia stand-in for Omarchy's `omarchy-shell` IPC client.
+#
+# Omarchy's keybindings and ~40 helper scripts drive the desktop shell through
+#   omarchy-shell [-q] <target> <method> [args...]
+# With `omarchy.shell = "noctalia"` this script shadows the upstream one and
+# translates the calls that have a Noctalia equivalent into `noctalia msg ...`,
+# so the default bindings (clipboard, emojis, panels, media keys, lock, OSD,
+# notifications, menus) keep working without being rewritten.
+#
+# Calls with no equivalent fail like an unknown IPC target does upstream:
+# silently under -q, with a message otherwise.
+
+QUIET=0
+if [[ ${1:-} == "-q" ]]; then
+  QUIET=1
+  shift
+fi
+
+fail() {
+  (( QUIET )) && exit 0
+  echo "$1" >&2
+  exit 1
+}
+
+(( $# >= 2 )) || fail "Usage: omarchy-shell [-q] <target> <method> [args...]"
+
+target=$1
+method=$2
+shift 2
+
+EMPTY='{}'
+
+# Callers from outside the session (ssh, TTY) have no display to find the
+# running instance with; recover it from the compositor socket.
+if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
+  socket=$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$UID}"/wayland-[0-9]* 2>/dev/null | grep -v '\.lock$' | head -n1)
+  [[ -n $socket ]] && export WAYLAND_DISPLAY=${socket##*/}
+fi
+
+# Send one command to the running Noctalia and finish. Noctalia answers
+# "ok" on success and "error: ..." (exit 0 or not) on a rejected command.
+msg() {
+  local output status
+  output=$(timeout --kill-after=1s "${OMARCHY_SHELL_IPC_TIMEOUT:-2s}" noctalia msg "$@" 2>&1)
+  status=$?
+
+  if (( status == 124 || status == 137 )); then
+    fail "noctalia is not responding"
+  elif (( status != 0 )); then
+    fail "noctalia is not running"
+  fi
+
+  case $output in
+    error:*) fail "$output" ;;
+    ok | "") ;;
+    *) (( QUIET )) || echo "$output" ;;
+  esac
+  exit 0
+}
+
+unsupported() {
+  fail "omarchy-shell: '$1' has no Noctalia equivalent"
+}
+
+# panel <toggle|open|close> <omarchy plugin id> [json payload]
+panel() {
+  local verb=$1 plugin=$2 payload=${3:-}
+  local route id context=""
+
+  case $plugin in
+    omarchy.menu)
+      route=$(jq -r '.menu // "root"' <<<"${payload:-$EMPTY}" 2>/dev/null)
+      case ${route:-root} in
+        root | apps) id=launcher ;;
+        system | power | system.*) id=session ;;
+        background | style.background) id=wallpaper ;;
+        theme | style.theme)
+          [[ $verb == close ]] && exit 0
+          exec omarchy-noctalia-theme pick
+          ;;
+        capture | capture.* | trigger.capture.*) msg screenshot-region ;;
+        share | reminder-set) unsupported "menu $route" ;;
+        *) msg "settings-$verb" ;;
+      esac
+      ;;
+    omarchy.clipboard) id=clipboard ;;
+    omarchy.emojis) id=launcher context="/emo " ;;
+    omarchy.audio) id=control-center context=audio ;;
+    omarchy.bluetooth) id=control-center context=bluetooth ;;
+    omarchy.network) id=control-center context=network ;;
+    omarchy.power) id=control-center context=power ;;
+    omarchy.monitor) id=control-center context=monitor ;;
+    omarchy.clock) id=control-center context=calendar ;;
+    omarchy.notifications) id=control-center context=notifications ;;
+    *) id=control-center ;;
+  esac
+
+  if [[ $verb == close ]]; then
+    msg panel-close "$id"
+  elif [[ -n $context ]]; then
+    msg "panel-$verb" "$id" "$context"
+  else
+    msg "panel-$verb" "$id"
+  fi
+}
+
+case $target in
+  shell)
+    case $method in
+      ping)
+        timeout --kill-after=1s "${OMARCHY_SHELL_IPC_TIMEOUT:-2s}" noctalia msg status >/dev/null 2>&1 ||
+          fail "noctalia is not running"
+        exit 0
+        ;;
+      toggle) panel toggle "${1:-}" "${2:-}" ;;
+      summon) panel open "${1:-}" "${2:-}" ;;
+      hide) panel close "${1:-}" ;;
+      togglePanelAt) panel toggle "${2:-}" ;;
+      applyTheme) omarchy-noctalia-theme apply; exit 0 ;;
+      *) unsupported "shell $method" ;;
+    esac
+    ;;
+
+  notifications)
+    case $method in
+      dismiss | dismissOne | dismissAll) msg notification-clear-active ;;
+      invokeLast) msg notification-invoke-latest ;;
+      showHistory) msg panel-toggle control-center notifications ;;
+      toggleDnd) msg notification-dnd-toggle ;;
+      *) unsupported "notifications $method" ;;
+    esac
+    ;;
+
+  media)
+    case $method in
+      next | previous) msg media "$method" ;;
+      playPause) msg media toggle ;;
+      *) unsupported "media $method" ;;
+    esac
+    ;;
+
+  lock)
+    case $method in
+      lock) msg session lock ;;
+      status)
+        # Upstream scripts read .secure/.requested. Noctalia holds the lock
+        # through ext-session-lock, which the compositor reports.
+        if omarchy-hyprland-session-locked; then
+          echo '{"secure":true,"requested":true}'
+        else
+          echo '{"secure":false,"requested":false}'
+        fi
+        exit 0
+        ;;
+      *) unsupported "lock $method" ;;
+    esac
+    ;;
+
+  osd)
+    [[ $method == show ]] || unsupported "osd $method"
+    icon=$(jq -r '.icon // ""' <<<"${1:-$EMPTY}" 2>/dev/null)
+    message=$(jq -r '.message // ""' <<<"${1:-$EMPTY}" 2>/dev/null)
+    value=$(jq -r '.value // ""' <<<"${1:-$EMPTY}" 2>/dev/null)
+
+    # Omarchy's scripts change the level themselves and only ask the shell to
+    # draw it, so use Noctalia's display-only OSD commands.
+    if [[ -n $value && -z $message ]]; then
+      case $icon in
+        brightness*) msg brightness-osd "$value%" ;;
+        keyboard*) msg keyboard-backlight-osd "$value%" ;;
+        volume* | audio* | speaker*) msg volume-osd ;;
+        microphone*) msg mic-volume-osd ;;
+      esac
+    fi
+
+    [[ -n $message ]] || message="${value:+$value%}"
+    [[ -n $message ]] || exit 0
+    msg notification-show "$message"
+    ;;
+
+  background)
+    case $method in
+      set) msg wallpaper-set "${1:-}" ;;
+      themeTransition)
+        # <old snapshot> <new snapshot> <new background> <colors> <shell>
+        omarchy-noctalia-theme apply
+        msg wallpaper-set "${3:-}"
+        ;;
+      *) unsupported "background $method" ;;
+    esac
+    ;;
+
+  # Refresh nudges for omarchy-shell's own widgets; Noctalia tracks this
+  # state itself.
+  nightlight | omarchy.indicators | omarchy.clock | omarchy.bar)
+    exit 0
+    ;;
+
+  *) unsupported "$target $method" ;;
+esac

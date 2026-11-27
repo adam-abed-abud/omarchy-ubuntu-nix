@@ -9,6 +9,9 @@
 #     top bar, OSD, lock screen, notifications, clipboard history, menus,
 #     launcher and a plugin system. It replaced v3's waybar, mako, swayosd,
 #     walker, hyprlock, hypridle, swaybg and the polkit agent.
+#     Setting `omarchy.shell = "noctalia"` swaps it for Noctalia v5, a C++
+#     shell without Quickshell; modules/noctalia holds the scripts that
+#     translate Omarchy's shell IPC to it.
 #   * Hyprland is configured in Lua — the compositor's native config format
 #     since 0.55 — straight from Omarchy's files. That needs Hyprland 0.56+
 #     and Quickshell 0.3+, i.e. nixpkgs-unstable at the time of writing.
@@ -74,6 +77,16 @@ let
 
   hyprland = wrapGL pkgs.hyprland;        # 0.56.x, native Lua config
   quickshell = wrapGL pkgs.quickshell;    # 0.3.x, runs omarchy-shell
+  noctalia = wrapGL pkgs.noctalia;        # 5.x, the C++ shell (no Quickshell)
+
+  useNoctalia = cfg.shell == "noctalia";
+
+  # Scripts in modules/noctalia that shadow the upstream Omarchy ones of the
+  # same name, so Omarchy's bindings and helpers drive Noctalia instead.
+  noctaliaShim = name: {
+    source = ./noctalia + "/${name}";
+    executable = true;
+  };
   xdph = pkgs.xdg-desktop-portal-hyprland;
 in
 {
@@ -89,6 +102,23 @@ in
         looknfeel.lua, autostart.lua and .luarc.json. Copy this repo's hypr/
         into your own flake and point here to customize monitors, scale,
         keybindings or autostart.
+      '';
+    };
+
+    shell = lib.mkOption {
+      type = lib.types.enum [ "omarchy" "noctalia" ];
+      default = "omarchy";
+      description = ''
+        Which desktop shell draws the bar, launcher, notifications, OSD and
+        lock screen.
+
+        "omarchy" is Omarchy's own omarchy-shell, running on Quickshell.
+
+        "noctalia" is Noctalia v5 (https://noctalia.dev), a C++ shell that
+        does not use Quickshell. Omarchy's Hyprland config, keybindings and
+        themes stay; the bindings and scripts that talk to omarchy-shell are
+        translated to Noctalia by the scripts in modules/noctalia. The
+        Omarchy menu and its plugin system are not available with it.
       '';
     };
 
@@ -126,12 +156,14 @@ in
     # which belongs in the importing configuration.
     # -------------------------------------------------------------------------
     home.packages = [
-      # Compositor + the Quickshell-based omarchy-shell. Hyprland MUST be
-      # GL-wrapped on non-NixOS (official guidance:
-      # https://wiki.hypr.land/Nix/Hyprland-on-other-distros/), and the shell
-      # is a QtQuick app rendering on the GPU, so it gets the same treatment.
+      # Compositor + the desktop shell (Quickshell for omarchy-shell, or
+      # Noctalia). Hyprland MUST be GL-wrapped on non-NixOS (official guidance:
+      # https://wiki.hypr.land/Nix/Hyprland-on-other-distros/), and either
+      # shell renders on the GPU, so it gets the same treatment.
       hyprland
-      quickshell               # provides `quickshell` and `qs` (IPC)
+      (if useNoctalia
+       then noctalia           # provides `noctalia` (shell + `noctalia msg` IPC)
+       else quickshell)        # provides `quickshell` and `qs` (IPC)
       pkgs.hyprpicker
       pkgs.hyprsunset
       xdph                     # screenshot/screencast portal backend
@@ -188,6 +220,11 @@ in
       "hypr/looknfeel.lua".source = userHypr "looknfeel.lua";
       "hypr/autostart.lua".source = userHypr "autostart.lua";
       "hypr/.luarc.json".source = userHypr ".luarc.json";
+      # Shell-specific Hyprland rules, loaded by hypr/hyprland.lua.
+      "hypr/shell.lua" =
+        if useNoctalia
+        then { source = ./noctalia/shell.lua; }
+        else { text = "-- omarchy-shell's rules ship with Omarchy's defaults.\n"; };
       "hypr/hyprsunset.conf".source = "${omarchy}/config/hypr/hyprsunset.conf";
       "hypr/xdph.conf".source = "${omarchy}/config/hypr/xdph.conf";
 
@@ -214,6 +251,11 @@ in
         [preferred]
         default=hyprland;gtk
       '';
+    } // lib.optionalAttrs useNoctalia {
+      # Omarchy's defaults for Noctalia: follow the Omarchy theme, Omarchy's
+      # idle timings. Only this one file is linked, so ~/.config/noctalia
+      # stays writable for the generated palette and your own *.toml files.
+      "noctalia/omarchy.toml".source = ./noctalia/omarchy.toml;
     };
 
     # -------------------------------------------------------------------------
@@ -363,6 +405,22 @@ in
           exec Hyprland
         '';
       };
+    } // lib.optionalAttrs useNoctalia {
+      # Noctalia in place of omarchy-shell. These shadow the upstream scripts
+      # of the same name (shimPath is ahead of $OMARCHY_PATH/bin):
+      #   omarchy-launch-shell   what Omarchy's Hyprland autostart runs
+      #   omarchy-shell          the IPC client every binding and script calls,
+      #                          translated to `noctalia msg`
+      #   omarchy-menu-select/-input   script-driven pickers, via `noctalia dmenu`
+      # omarchy-noctalia-theme turns the current Omarchy theme into a
+      # Noctalia palette on every theme switch.
+      "${shimRel "omarchy-launch-shell"}" = noctaliaShim "omarchy-launch-shell";
+      "${shimRel "omarchy-restart-shell"}" = noctaliaShim "omarchy-restart-shell";
+      "${shimRel "omarchy-shell"}" = noctaliaShim "omarchy-shell";
+      "${shimRel "omarchy-menu-select"}" = noctaliaShim "omarchy-menu-select";
+      "${shimRel "omarchy-menu-input"}" = noctaliaShim "omarchy-menu-input";
+      "${shimRel "omarchy-toggle-bar"}" = noctaliaShim "omarchy-toggle-bar";
+      "${shimRel "omarchy-noctalia-theme"}" = noctaliaShim "omarchy-noctalia-theme";
     };
 
     # -------------------------------------------------------------------------
@@ -370,7 +428,7 @@ in
     # shell.json (plugins, bar layout) and the theme switcher composes
     # current/theme there. So these are copies/once-only, not store symlinks.
     # -------------------------------------------------------------------------
-    home.activation.omarchySeed = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    home.activation.omarchySeed = lib.hm.dag.entryAfter [ "writeBoundary" ] (''
       # shell.json, hooks, extensions, user theme dirs (no-clobber copy)
       run mkdir -p "$HOME/.config/omarchy/themes"
       run cp -rn ${omarchy}/config/omarchy/. "$HOME/.config/omarchy/" 2>/dev/null || true
@@ -400,6 +458,14 @@ in
           run ln -snf "$first_bg" "$HOME/.local/state/omarchy/current/background"
         fi
       fi
-    '';
+    '' + lib.optionalString useNoctalia ''
+
+      # Noctalia palette for the current Omarchy theme. Regenerated on every
+      # activation so switching `omarchy.shell` on an existing install, or an
+      # update to the colour mapping, takes effect without a theme change.
+      PATH="${shimPath}:${omarchyPath}/bin:${config.home.path}/bin:$PATH" \
+      DISPLAY= WAYLAND_DISPLAY= XDG_RUNTIME_DIR= \
+        run ${pkgs.bash}/bin/bash ${./noctalia/omarchy-noctalia-theme} apply 2>/dev/null || true
+    '');
   };
 }

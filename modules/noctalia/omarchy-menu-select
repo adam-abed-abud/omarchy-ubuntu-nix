@@ -1,0 +1,65 @@
+#!/bin/bash
+# Noctalia stand-in for omarchy-menu-select: pick one option from a menu.
+#
+#   omarchy-menu-select <prompt> [option...] [-- menu args...]
+#
+# Same contract as upstream (options from arguments or stdin; an option may be
+# "<glyph><TAB><label>" or "<glyph><TAB><label><TAB><subtext>"; the glyph is
+# shown but never returned), rendered with `noctalia dmenu` instead of the
+# omarchy.menu plugin. Size arguments after -- are accepted and ignored.
+
+set -euo pipefail
+
+if (( $# < 1 )); then
+  echo "Usage: omarchy-menu-select <prompt> [option...] [-- menu args...]" >&2
+  exit 1
+fi
+
+prompt="$1"
+shift
+
+options=()
+while (( $# > 0 )); do
+  [[ $1 == "--" ]] && break
+  options+=("$1")
+  shift
+done
+
+if (( ${#options[@]} == 0 )) && [[ ! -t 0 ]]; then
+  mapfile -t options
+fi
+
+if (( ${#options[@]} == 0 )); then
+  echo "Usage: omarchy-menu-select <prompt> [option...] [-- menu args...]" >&2
+  exit 1
+fi
+
+# dmenu shows "<title><TAB><description>" and hands back the whole line, so
+# keep what to show and what to return side by side.
+shown=()
+returned=()
+for option in "${options[@]}"; do
+  IFS=$'\t' read -r glyph label subtext <<<"$option"
+  if [[ $option != *$'\t'* ]]; then
+    shown+=("$option")
+    returned+=("$option")
+  elif [[ -n $subtext ]]; then
+    shown+=("$glyph  $label"$'\t'"$subtext")
+    returned+=("$label"$'\t'"$subtext")
+  else
+    shown+=("$glyph  $label")
+    returned+=("$label")
+  fi
+done
+
+choice=$(printf '%s\n' "${shown[@]}" | noctalia dmenu -p "$prompt") || exit 1
+
+for i in "${!shown[@]}"; do
+  if [[ ${shown[$i]} == "$choice" ]]; then
+    printf '%s\n' "${returned[$i]}"
+    exit 0
+  fi
+done
+
+# Typed text that matched no option is not a selection.
+exit 1

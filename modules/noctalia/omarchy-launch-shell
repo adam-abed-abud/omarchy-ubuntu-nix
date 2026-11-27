@@ -1,0 +1,12 @@
+#!/bin/bash
+# Noctalia stand-in for omarchy-launch-shell, which Omarchy's default
+# Hyprland autostart runs. Starts Noctalia with its output kept in the
+# journal (journalctl --user -t noctalia); Noctalia also writes its own log
+# to ~/.cache/noctalia/noctalia.log.
+
+# The first login after enabling Noctalia has no palette yet if the theme was
+# seeded while the Omarchy shell was selected.
+[[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/noctalia/palettes/Omarchy.json ]] ||
+  omarchy-noctalia-theme apply >/dev/null 2>&1 || true
+
+exec systemd-cat -t noctalia -- noctalia

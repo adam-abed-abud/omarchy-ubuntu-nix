@@ -1,0 +1,31 @@
+#!/bin/bash
+# Noctalia stand-in for omarchy-restart-shell.
+
+# Killing the lock client strands the session behind Hyprland's failsafe
+# screen, so never restart while the session is locked.
+if omarchy-hyprland-session-locked; then
+  echo "Refusing to restart Noctalia while the session is locked." >&2
+  exit 1
+fi
+
+# nixpkgs wraps the binary, so the running process is named after
+# ".noctalia-wrapped", cut to the kernel's 15 characters.
+shell_process='noctalia|\.noctalia-wrapp'
+
+pkill -x "$shell_process" 2>/dev/null
+for (( attempt = 0; attempt < 50; attempt++ )); do
+  pgrep -x "$shell_process" >/dev/null || break
+  sleep 0.1
+done
+
+# Spawn from Hyprland so the shell inherits the session environment rather
+# than a terminal's.
+hyprctl dispatch 'hl.dsp.exec_cmd("omarchy-launch-shell")' >/dev/null
+
+for (( attempt = 0; attempt < 50; attempt++ )); do
+  timeout 1 noctalia msg status >/dev/null 2>&1 && exit 0
+  sleep 0.1
+done
+
+echo "Noctalia did not become ready after restart." >&2
+exit 1

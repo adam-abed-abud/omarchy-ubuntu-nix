@@ -1,0 +1,119 @@
+#!/bin/bash
+# Bridge between Omarchy's theme switcher and Noctalia.
+#
+#   omarchy-noctalia-theme apply   Turn the current Omarchy theme's colors.toml
+#                                  into a Noctalia palette and reload it.
+#   omarchy-noctalia-theme pick    Choose an Omarchy theme from Noctalia's
+#                                  launcher and apply it.
+#
+# `apply` is called by the omarchy-shell shim whenever omarchy-theme-set asks
+# the shell to adopt a new theme, so `omarchy theme set <name>` recolours the
+# bar, panels, lock screen and notifications along with the terminals and apps.
+# The palette lands in ~/.config/noctalia/palettes/Omarchy.json, which the
+# module's noctalia config selects with `custom_palette = "Omarchy"`.
+
+set -u
+
+COLORS="$HOME/.local/state/omarchy/current/theme/colors.toml"
+PALETTE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/noctalia/palettes"
+PALETTE="$PALETTE_DIR/Omarchy.json"
+
+# color <key> [fallback key...]: first key the theme defines. Themes do not
+# all ship the same set, so every role names where to look next.
+color() {
+  local key value
+  for key in "$@"; do
+    value=$(sed -n "s/^${key}[[:space:]]*=[[:space:]]*\"\(#[0-9A-Fa-f]\{3,8\}\)\".*/\1/p" "$COLORS" | head -n1)
+    if [[ -n $value ]]; then
+      echo "$value"
+      return
+    fi
+  done
+  echo "#808080"
+}
+
+apply() {
+  [[ -f $COLORS ]] || { echo "No current Omarchy theme: $COLORS" >&2; exit 1; }
+
+  local mode bg fg variant
+  mode=$(sed -n 's/^mode[[:space:]]*=[[:space:]]*"\(dark\|light\)".*/\1/p' "$COLORS" | head -n1)
+  mode=${mode:-dark}
+  bg=$(color background)
+  fg=$(color foreground)
+
+  variant=$(jq -n \
+    --arg primary "$(color accent blue)" \
+    --arg secondary "$(color magenta bright_magenta accent)" \
+    --arg tertiary "$(color cyan bright_cyan accent)" \
+    --arg error "$(color red bright_red)" \
+    --arg bg "$bg" \
+    --arg fg "$fg" \
+    --arg surface_variant "$(color lighter_background selection background)" \
+    --arg outline "$(color muted dark_foreground selection)" \
+    --arg shadow "$(color darker_background dark_background background)" \
+    --arg hover "$(color selection lighter_background)" \
+    --arg bright_fg "$(color bright_foreground light_foreground foreground)" \
+    --arg black "$(color dark_background darker_background background)" \
+    --arg red "$(color red)" \
+    --arg green "$(color green)" \
+    --arg yellow "$(color yellow)" \
+    --arg blue "$(color blue accent)" \
+    --arg magenta "$(color magenta)" \
+    --arg cyan "$(color cyan)" \
+    --arg bright_black "$(color muted dark_foreground)" \
+    --arg bright_red "$(color bright_red red)" \
+    --arg bright_green "$(color bright_green green)" \
+    --arg bright_yellow "$(color bright_yellow yellow)" \
+    --arg bright_blue "$(color bright_blue blue accent)" \
+    --arg bright_magenta "$(color bright_magenta magenta)" \
+    --arg bright_cyan "$(color bright_cyan cyan)" \
+    '{
+      mPrimary: $primary, mOnPrimary: $bg,
+      mSecondary: $secondary, mOnSecondary: $bg,
+      mTertiary: $tertiary, mOnTertiary: $bg,
+      mError: $error, mOnError: $bg,
+      mSurface: $bg, mOnSurface: $fg,
+      mSurfaceVariant: $surface_variant, mOnSurfaceVariant: $fg,
+      mOutline: $outline, mShadow: $shadow,
+      mHover: $hover, mOnHover: $bright_fg,
+      terminal: {
+        background: $bg, foreground: $fg,
+        cursor: $fg, cursorText: $bg,
+        selectionBg: $hover, selectionFg: $fg,
+        normal: {
+          black: $black, red: $red, green: $green, yellow: $yellow,
+          blue: $blue, magenta: $magenta, cyan: $cyan, white: $fg
+        },
+        bright: {
+          black: $bright_black, red: $bright_red, green: $bright_green,
+          yellow: $bright_yellow, blue: $bright_blue,
+          magenta: $bright_magenta, cyan: $bright_cyan, white: $bright_fg
+        }
+      }
+    }') || exit 1
+
+  # An Omarchy theme is one variant; give Noctalia the same colours for both
+  # modes and let the theme's own `mode` pick which one apps are told about.
+  mkdir -p "$PALETTE_DIR"
+  jq -n --argjson v "$variant" '{dark: $v, light: $v}' >"$PALETTE.tmp" && mv -f "$PALETTE.tmp" "$PALETTE"
+
+  # Best effort: there is no running shell during home-manager activation.
+  timeout 2 noctalia msg theme-mode-set "$mode" >/dev/null 2>&1 || true
+  timeout 2 noctalia msg config-reload >/dev/null 2>&1 || true
+}
+
+pick() {
+  local current choice
+  current=$(omarchy-theme-current 2>/dev/null || true)
+  choice=$(omarchy-theme-list | noctalia dmenu -p "Theme${current:+ ($current)}") || exit 0
+  [[ -n $choice ]] && exec omarchy-theme-set "$choice"
+}
+
+case ${1:-} in
+  apply) apply ;;
+  pick) pick ;;
+  *)
+    echo "Usage: omarchy-noctalia-theme <apply|pick>" >&2
+    exit 2
+    ;;
+esac

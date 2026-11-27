@@ -1,0 +1,4 @@
+#!/bin/bash
+# Noctalia stand-in for omarchy-toggle-bar: show or hide the bar.
+
+exec noctalia msg bar-toggle

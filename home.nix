@@ -22,6 +22,10 @@
   # ---------------------------------------------------------------------------
   omarchy.enable = true;
 
+  # The desktop shell: "omarchy" (Omarchy's own, on Quickshell) or "noctalia"
+  # (Noctalia v5, no Quickshell). See "Using Noctalia as the shell" in the README.
+  # omarchy.shell = "noctalia";
+
   # GPU access for Nix-built apps on a non-NixOS host. "mesa" covers
   # Intel/AMD; use "nvidia" for the proprietary NVIDIA driver (reads the
   # installed driver version at build time, so switch with --impure).
