@@ -13,6 +13,18 @@ dofile((os.getenv("OMARCHY_PATH") or "/usr/share/omarchy") .. "/default/hypr/boo
 -- Load Omarchy defaults.
 require("default.hypr.omarchy")
 
+-- Omarchy's envs.lua moves $OMARCHY_PATH/bin to the front of PATH. Put this
+-- module's shim dir back ahead of it, or the shims that shadow an upstream
+-- script of the same name (the Noctalia shell, omarchy-theme-set, ...) are
+-- never the ones Hyprland's autostart and keybindings run.
+local shim_dir = os.getenv("HOME") .. "/.local/share/omarchy-nix/bin"
+local path_entries = {}
+for entry in (os.getenv("PATH") or ""):gmatch("[^:]+") do
+  if entry ~= shim_dir then table.insert(path_entries, entry) end
+end
+table.insert(path_entries, 1, shim_dir)
+hl.env("PATH", table.concat(path_entries, ":"))
+
 -- Put your personal overrides in these files. They're loaded after Omarchy's
 -- defaults so package updates can improve the defaults without rewriting your
 -- ~/.config/hypr files.
