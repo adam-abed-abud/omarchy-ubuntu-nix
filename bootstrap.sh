@@ -10,7 +10,7 @@
 #   3. home-manager switch --flake <ref>  (everything else lives there)
 #   4. zsh from the Nix profile becomes the login shell, if the flake installs one
 #   5. the root-owned files the Omarchy session needs (GDM entry, PAM, portal,
-#      /usr/share/omarchy symlink, AppArmor profiles for Nix's bubblewrap and Brave)
+#      /usr/share/omarchy symlink, AppArmor profiles for Nix's bubblewrap, Brave, Electron)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -198,6 +198,27 @@ profile nix_brave /nix/store/*-brave-*/opt/brave.com/brave/brave flags=(unconfin
 }
 EOF
 sudo apparmor_parser -r /etc/apparmor.d/nix-brave
+
+# 7. Same again for nixpkgs' shared Electron, which every Nix-built Electron
+#    app (Obsidian, ...) execs. The wrapper in *-electron-*/bin execs the ELF
+#    in *-electron-unwrapped-*/libexec/electron/electron; the glob matches
+#    both. Apps that bundle their own Electron (vscode, cursor) need their
+#    own profile if they ever hit the same error.
+sudo tee /etc/apparmor.d/nix-electron >/dev/null <<'EOF'
+# Nix-built Electron (shared by nixpkgs Electron apps such as Obsidian):
+# mirror of Ubuntu's permissive browser profiles, bound to the Nix store path,
+# so Chromium's user-namespace sandbox is allowed.
+abi <abi/5.0>,
+include <tunables/global>
+
+profile nix_electron /nix/store/*-electron-*/libexec/electron/electron flags=(unconfined) {
+  userns,
+  @{exec_path} mr,
+
+  include if exists <local/nix-electron>
+}
+EOF
+sudo apparmor_parser -r /etc/apparmor.d/nix-electron
 
 log "Done"
 cat <<'EOF'
