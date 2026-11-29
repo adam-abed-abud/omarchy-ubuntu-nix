@@ -142,10 +142,10 @@ window, or add your own `*.toml` to `~/.config/noctalia/`.
 What you give up: the Omarchy menu (the other menu bindings open Noctalia's
 settings instead), Omarchy shell plugins, and the share and reminder menus.
 
-The Noctalia lock screen checks your password against Ubuntu's `login` PAM
-service. That works for ordinary local accounts. Accounts that sign in through
-SSSD or a fingerprint reader may be refused, because the PAM library Nix ships
-does not include those modules; stay on the Omarchy shell in that case.
+The Noctalia lock screen checks your password through the same minimal PAM
+service `bootstrap.sh` installs for the Omarchy lock screen (`pam_unix` only).
+That works for ordinary local accounts. Accounts that sign in through SSSD or a
+fingerprint reader will be refused; stay on the Omarchy shell in that case.
 
 ## What is different from Omarchy on Arch
 

@@ -85,7 +85,7 @@ Type=Application
 DesktopNames=Hyprland
 EOF
 
-# 2. PAM for the omarchy-shell lock screen. Quickshell (Nix-built) checks
+# 2. PAM for the omarchy-shell (and Noctalia) lock screen. The Nix-built shell checks
 #    the password through Nix's own libpam against the service
 #    "omarchy-lock-password". Two Ubuntu/Nix mismatches to bridge:
 #    a) Nix's pam_unix.so runs the setuid password helper at the NixOS path
@@ -103,7 +103,7 @@ L /run/wrappers/bin/unix_chkpwd - - - - /sbin/unix_chkpwd
 EOF
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/nix-pam-helper.conf
 sudo tee /etc/pam.d/omarchy-lock-password >/dev/null <<'EOF'
-# Omarchy (Quickshell) lock screen. Minimal stack: Nix's libpam reads this.
+# Omarchy (Quickshell) and Noctalia lock screens. Minimal stack: Nix's libpam reads this.
 auth     required  pam_unix.so nullok
 account  required  pam_unix.so
 EOF

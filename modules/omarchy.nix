@@ -77,7 +77,17 @@ let
 
   hyprland = wrapGL pkgs.hyprland;        # 0.56.x, native Lua config
   quickshell = wrapGL pkgs.quickshell;    # 0.3.x, runs omarchy-shell
-  noctalia = wrapGL pkgs.noctalia;        # 5.x, the C++ shell (no Quickshell)
+  # 5.x, the C++ shell (no Quickshell). Its lock screen hard-codes the "login"
+  # PAM service, which Nix's libpam cannot read on Ubuntu (@include lines,
+  # modules only in the host's /lib/security): every unlock fails. Point it
+  # at the minimal service bootstrap.sh installs for the Omarchy lock screen.
+  noctalia = wrapGL (pkgs.noctalia.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace src/shell/lockscreen/lock_screen.cpp \
+        --replace-fail 'const std::string pamService = "login";' \
+                       'const std::string pamService = "omarchy-lock-password";'
+    '';
+  }));
 
   useNoctalia = cfg.shell == "noctalia";
 
